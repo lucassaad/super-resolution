@@ -1,3 +1,7 @@
+# Dataset
+src/super_resolution/dataset/
+src/super_resolution/hdf5/
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
