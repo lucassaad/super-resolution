@@ -75,7 +75,7 @@ if __name__ == "__main__":
     learning_rate = 1e-4
     batch_size = 16
     num_workers = 8
-    number_of_epochs = 400
+    number_of_epochs = 50
 
     outputs_dir = os.path.join(outputs_dir, 'x{}'.format(scale))
     os.makedirs(outputs_dir, exist_ok=True)
