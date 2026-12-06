@@ -1,6 +1,7 @@
 # Dataset
 src/super_resolution/dataset/train
 src/super_resolution/dataset/val
+src/super_resolution/dataset/raw
 src/super_resolution/hdf5/
 
 # Byte-compiled / optimized / DLL files
