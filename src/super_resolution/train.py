@@ -135,11 +135,6 @@ if __name__ == "__main__":
                 prog.set_postfix(loss='{:.6f}'.format(epoch_losses.avg))
                 prog.update(len(inputs))
 
-        torch.save(
-            model.state_dict(),
-            os.path.join(outputs_dir, 'epoch_{}.pth'.format(epoch))
-        )
-
         # Avaliação
         model.eval()
         epoch_psnr = Average()
