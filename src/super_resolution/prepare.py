@@ -23,11 +23,32 @@ def to_gray(high_resolution, low_resolution):
 
     return hr, lr
 
+def load_pair(hr_path: Path, lr_path: Path, scale: int):
+    """Carrega um par HR/LR alinhado pixel a pixel, no canal Y.
+
+    A LR tem 1/scale do tamanho da HR. Como na SRCNN, ela é ampliada de volta
+    com bicúbica até o tamanho da HR; assim o pixel (i, j) da LR ampliada
+    corresponde ao pixel (i, j) da HR e a rede aprende a refinar a bicúbica.
+    """
+    with Image.open(hr_path) as hr_image, Image.open(lr_path) as lr_image:
+        hr = hr_image.convert("RGB")
+        lr = lr_image.convert("RGB")
+
+    # recorta a HR para múltiplo exato da LR (com largura/altura ímpar,
+    # a LR ampliada ficaria 1 pixel menor que a HR)
+    hr = hr.crop((0, 0, lr.width * scale, lr.height * scale))
+    lr = lr.resize(hr.size, resample=Image.Resampling.BICUBIC)
+
+    hr, lr = to_gray(hr, lr)
+    assert hr.shape == lr.shape, (hr_path.name, hr.shape, lr.shape)
+    return hr, lr
+
+
 def train(hr_input_path: Path, lr_input_path: Path, output_path: Path,
-          patch_size, stride):
+          patch_size, stride, scale=2):
     
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    image_paths = sorted(path for path in hr_input_path.iterdir())
+    image_paths = sorted(path for path in hr_input_path.iterdir() if path.is_file())
 
     with h5py.File(output_path, "w") as f:
         hr_ds = f.create_dataset(
@@ -42,11 +63,7 @@ def train(hr_input_path: Path, lr_input_path: Path, output_path: Path,
         for image_path in tqdm(image_paths):
             lr_path = lr_input_path / image_path.name
 
-            with Image.open(image_path) as hr_image, Image.open(lr_path) as lr_image:
-                hr = hr_image.convert("RGB")
-                lr = lr_image.convert("RGB")
-
-            hr, lr = to_gray(hr, lr)
+            hr, lr = load_pair(image_path, lr_path, scale)
 
             hr_patches = []
             lr_patches = []
@@ -68,7 +85,7 @@ def train(hr_input_path: Path, lr_input_path: Path, output_path: Path,
     print(f"{total} patches salvos em {output_path}")
 
 
-def val(hr_input_path: Path, lr_input_path: Path, output_path: Path):
+def val(hr_input_path: Path, lr_input_path: Path, output_path: Path, scale=2):
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with h5py.File(output_path, 'w') as h5_file:
         lr_group = h5_file.create_group('lr')
@@ -79,11 +96,7 @@ def val(hr_input_path: Path, lr_input_path: Path, output_path: Path):
         for i, image_path in enumerate(tqdm(image_paths)):
             lr_path = lr_input_path / image_path.name
 
-            with Image.open(image_path) as hr_image, Image.open(lr_path) as lr_image:
-                hr = hr_image.convert("RGB")
-                lr = lr_image.convert("RGB")
-
-            hr, lr = to_gray(hr, lr)
+            hr, lr = load_pair(image_path, lr_path, scale)
 
             hr_group.create_dataset(str(i), data=hr)
             lr_group.create_dataset(str(i), data=lr)
@@ -97,10 +110,11 @@ if __name__ == "__main__":
     train_output_path = package_dir / "hdf5" / "train.h5"
     patch_size = 33
     stride = 14
+    scale = 2  # mesmo fator usado em downsample/downsampling.py
 
     val_hr_input_path = package_dir / "dataset" / "val" / "hr"
     val_lr_input_path = package_dir / "dataset" / "val" / "lr"
     val_output_path = package_dir / "hdf5" / "val.h5"
 
-    train(train_hr_input_path, train_lr_input_path, train_output_path, patch_size, stride)
-    val(val_hr_input_path, val_lr_input_path, val_output_path)
+    train(train_hr_input_path, train_lr_input_path, train_output_path, patch_size, stride, scale)
+    val(val_hr_input_path, val_lr_input_path, val_output_path, scale)
