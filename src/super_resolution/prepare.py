@@ -24,12 +24,6 @@ def to_gray(high_resolution, low_resolution):
     return hr, lr
 
 def load_pair(hr_path: Path, lr_path: Path, scale: int):
-    """Carrega um par HR/LR alinhado pixel a pixel, no canal Y.
-
-    A LR tem 1/scale do tamanho da HR. Como na SRCNN, ela é ampliada de volta
-    com bicúbica até o tamanho da HR; assim o pixel (i, j) da LR ampliada
-    corresponde ao pixel (i, j) da HR e a rede aprende a refinar a bicúbica.
-    """
     with Image.open(hr_path) as hr_image, Image.open(lr_path) as lr_image:
         hr = hr_image.convert("RGB")
         lr = lr_image.convert("RGB")
