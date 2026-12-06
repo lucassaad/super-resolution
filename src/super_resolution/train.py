@@ -9,7 +9,7 @@ from torch.backends import cudnn
 from torch.utils.data import Dataset, DataLoader
 from tqdm import tqdm
 
-from src.super_resolution.model import SRCNN
+from super_resolution.model import SRCNN
 
 
 class Train_Dataset(Dataset):
