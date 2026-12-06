@@ -45,10 +45,11 @@ def load_pair(hr_path: Path, lr_path: Path, scale: int):
 
 
 def train(hr_input_path: Path, lr_input_path: Path, output_path: Path,
-          patch_size, stride, scale=2):
+          patch_size, stride, scale=2, max_images=None):
     
     output_path.parent.mkdir(parents=True, exist_ok=True)
     image_paths = sorted(path for path in hr_input_path.iterdir() if path.is_file())
+    image_paths = image_paths[:max_images]  # None = todas
 
     with h5py.File(output_path, "w") as f:
         hr_ds = f.create_dataset(
@@ -109,12 +110,15 @@ if __name__ == "__main__":
     train_lr_input_path = package_dir / "dataset" / "train" / "lr"
     train_output_path = package_dir / "hdf5" / "train.h5"
     patch_size = 33
-    stride = 14
+    # stride 14 (artigo) com as 800 imagens do DIV2K dá ~11 milhões de patches (~90 GB).
+    # Com 100 imagens e stride 33 ficam ~250 mil patches (~2 GB): suficiente para a SRCNN.
+    stride = 33
+    max_images = 100
     scale = 2  # mesmo fator usado em downsample/downsampling.py
 
     val_hr_input_path = package_dir / "dataset" / "val" / "hr"
     val_lr_input_path = package_dir / "dataset" / "val" / "lr"
     val_output_path = package_dir / "hdf5" / "val.h5"
 
-    train(train_hr_input_path, train_lr_input_path, train_output_path, patch_size, stride, scale)
+    train(train_hr_input_path, train_lr_input_path, train_output_path, patch_size, stride, scale, max_images)
     val(val_hr_input_path, val_lr_input_path, val_output_path, scale)
