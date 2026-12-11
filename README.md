@@ -8,7 +8,7 @@ Projeto de super-resolution baseado na arquitetura SRCNN. Ele usa imagens do con
 |---|---|---|
 | Upscaling com bicubic | Upscaling com SRCNN | Imagem original |
 
-![Comparação: bicubic, SRCNN e imagem original, da esquerda para a direita](assests/image.png)
+![Comparação: bicubic, SRCNN e imagem original, da esquerda para a direita](assets/image.png)
 
 ## Etapas
 
