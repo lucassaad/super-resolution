@@ -5,60 +5,45 @@ import numpy as np
 from PIL import Image
 from tqdm import tqdm
 
+from super_resolution.utils import upsample, downsample, to_gray
 
-def rgb2y(i):
-    if isinstance(i, np.ndarray):
-        # faixa limitada entre 16-235
-        return 16. + (65.738 * i[:, :, 0] + 129.057 * i[:, :, 1] + 25.064 * i[:, :, 2]) / 256.
-    else:
-        raise Exception("Unkown type", type(i))
-
-
-def to_gray(high_resolution, low_resolution):
-    hr = np.array(high_resolution).astype(np.float32)
-    lr = np.array(low_resolution).astype(np.float32)
-
-    hr = rgb2y(hr)
-    lr = rgb2y(lr)
-
-    return hr, lr
-
-def load_pair(hr_path: Path, lr_path: Path, scale: int):
-    with Image.open(hr_path) as hr_image, Image.open(lr_path) as lr_image:
-        hr = hr_image.convert("RGB")
-        lr = lr_image.convert("RGB")
-
-    # recorta a HR para múltiplo exato da LR (com largura/altura ímpar,
-    # a LR ampliada ficaria 1 pixel menor que a HR)
-    hr = hr.crop((0, 0, lr.width * scale, lr.height * scale))
-    lr = lr.resize(hr.size, resample=Image.Resampling.BICUBIC)
-
-    hr, lr = to_gray(hr, lr)
-    assert hr.shape == lr.shape, (hr_path.name, hr.shape, lr.shape)
-    return hr, lr
+DATA_DIR = Path(__file__).resolve().parents[3]
+TRAIN = DATA_DIR / "data" / "train" / "hr"
+VAL = DATA_DIR / "data" / "val" / "hr"
+OUT = DATA_DIR / "data" / "processed"
 
 
-def train(hr_input_path: Path, lr_input_path: Path, output_path: Path,
-          patch_size, stride, scale=2, max_images=None):
+def train(output_path: Path, patch_size, stride, max_images=None):
     
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    image_paths = sorted(path for path in hr_input_path.iterdir() if path.is_file())
-    image_paths = image_paths[:max_images]  # None = todas
+    paths = sorted(path for path in TRAIN.iterdir() if path.is_file())
+    image_paths = paths[:max_images]  # None = todas
 
     with h5py.File(output_path, "w") as f:
         hr_ds = f.create_dataset(
-            "hr", shape=(0, patch_size, patch_size), maxshape=(None, patch_size, patch_size),
-            dtype=np.float32, chunks=(256, patch_size, patch_size))
+            "hr", 
+            shape=(0, patch_size, patch_size), 
+            maxshape=(None, patch_size, patch_size),
+            dtype=np.float32, 
+            chunks=(256, patch_size, patch_size)
+        )
         lr_ds = f.create_dataset(
-            "lr", shape=(0, patch_size, patch_size), maxshape=(None, patch_size, patch_size),
-            dtype=np.float32, chunks=(256, patch_size, patch_size))
+            "lr",
+            shape=(0, patch_size, patch_size), 
+            maxshape=(None, patch_size, patch_size),
+            dtype=np.float32, 
+            chunks=(256, patch_size, patch_size)
+        )
 
         total = 0
 
         for image_path in tqdm(image_paths):
-            lr_path = lr_input_path / image_path.name
+            hr = Image.open(image_path)
+            lr = downsample(hr)
+            lr = upsample(lr)
 
-            hr, lr = load_pair(image_path, lr_path, scale)
+            hr = to_gray(hr)
+            lr = to_gray(lr)
 
             hr_patches = []
             lr_patches = []
@@ -80,18 +65,21 @@ def train(hr_input_path: Path, lr_input_path: Path, output_path: Path,
     print(f"{total} patches salvos em {output_path}")
 
 
-def val(hr_input_path: Path, lr_input_path: Path, output_path: Path, scale=2):
+def val(output_path: Path):
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with h5py.File(output_path, 'w') as h5_file:
         lr_group = h5_file.create_group('lr')
         hr_group = h5_file.create_group('hr')
 
-        image_paths = sorted(path for path in hr_input_path.iterdir() if path.is_file())
+        image_paths = sorted(path for path in VAL.iterdir() if path.is_file())
 
         for i, image_path in enumerate(tqdm(image_paths)):
-            lr_path = lr_input_path / image_path.name
+            hr = Image.open(image_path)
+            lr = downsample(hr)
+            lr = upsample(lr)
 
-            hr, lr = load_pair(image_path, lr_path, scale)
+            hr = to_gray(hr)
+            lr = to_gray(lr)
 
             hr_group.create_dataset(str(i), data=hr)
             lr_group.create_dataset(str(i), data=lr)
@@ -100,19 +88,14 @@ def val(hr_input_path: Path, lr_input_path: Path, output_path: Path, scale=2):
 if __name__ == "__main__":
     package_dir = Path(__file__).resolve().parent
 
-    train_hr_input_path = package_dir / "dataset" / "train" / "hr"
-    train_lr_input_path = package_dir / "dataset" / "train" / "lr"
-    train_output_path = package_dir / "hdf5" / "train.h5"
-    patch_size = 33
+    train_output_path = OUT / "train.h5"
+    val_output_path = OUT / "val.h5"
+
     # stride 14 (artigo) com as 800 imagens do DIV2K dá ~11 milhões de patches (~90 GB).
     # Com 100 imagens e stride 33 ficam ~250 mil patches (~2 GB): suficiente para a SRCNN.
+    patch_size = 33
     stride = 33
-    max_images = None
-    scale = 2  # mesmo fator usado em downsample/downsampling.py
+    max_images = 200
 
-    val_hr_input_path = package_dir / "dataset" / "val" / "hr"
-    val_lr_input_path = package_dir / "dataset" / "val" / "lr"
-    val_output_path = package_dir / "hdf5" / "val.h5"
-
-    train(train_hr_input_path, train_lr_input_path, train_output_path, patch_size, stride, scale, max_images)
-    val(val_hr_input_path, val_lr_input_path, val_output_path, scale)
+    train(train_output_path, patch_size, stride, max_images)
+    val(val_output_path)

@@ -2,12 +2,20 @@
 
 Projeto de super-resolution baseado na arquitetura SRCNN. Ele usa imagens do conjunto DIV2K para treinar um modelo que amplia imagens em escala 2x.
 
+## Resultados
+
+| Esquerda | Centro | Direita |
+|---|---|---|
+| Upscaling com bicubic | Upscaling com SRCNN | Imagem original |
+
+![Comparação: bicubic, SRCNN e imagem original, da esquerda para a direita](assests/image.png)
+
 ## Etapas
 
-1. **Download do Kaggle:** baixa o dataset DIV2K.
-2. **Downsampling:** cria imagens de baixa resolução a partir das imagens originais.
-3. **Preparação:** converte as imagens para escala de cinza e gera os arquivos `train.h5` e `val.h5`.
-4. **Treino:** usa os arquivos HDF5 para treinar a SRCNN e salvar os pesos em `outputs/x2/`.
+1. **Download:** baixa e organiza o DIV2K em `data/train/hr/` e `data/val/hr/`.
+2. **Preparação:** gera `data/processed/train.h5` e `data/processed/val.h5`, com as imagens convertidas para luminância e preparadas para o treino.
+3. **Treino:** treina a SRCNN e salva o melhor checkpoint em `results/x2/checkpoints/best.pth`.
+4. **Geração:** executa a SRCNN para uma imagem numerada do conjunto de validação.
 
 ## Instalação
 
@@ -17,24 +25,46 @@ Na raiz do repositório:
 uv sync
 ```
 
-## Como executar
+## Como executar passo a passo
 
-Execute os comandos nesta ordem:
+Execute todos os comandos a partir da raiz do repositório, nesta ordem.
+
+### 1. Instalar as dependências
 
 ```bash
-uv run python src/super_resolution/dataset/kaggle.py
-uv run python src/super_resolution/downsample/downsampling.py
-uv run python src/super_resolution/prepare.py
-uv run python src/super_resolution/train.py
+uv sync
 ```
 
-As imagens devem estar organizadas em:
+### 2. Baixar o DIV2K
 
-```text
-src/super_resolution/dataset/train/hr/
-src/super_resolution/dataset/train/lr/
-src/super_resolution/dataset/val/hr/
-src/super_resolution/dataset/val/lr/
+```bash
+uv run python src/super_resolution/data/download.py
 ```
 
-O treino gera os pesos de cada época e o melhor modelo em `outputs/x2/best.pth`.
+O script organiza as imagens originais em `data/train/hr/` e `data/val/hr/`.
+
+### 3. Preparar os dados de treino e validação
+
+```bash
+uv run python src/super_resolution/data/prepare.py
+```
+
+Esse passo cria `data/processed/train.h5` e `data/processed/val.h5`.
+
+### 4. Treinar a SRCNN
+
+```bash
+uv run python src/super_resolution/training/train.py
+```
+
+O melhor checkpoint fica em `results/x2/checkpoints/best.pth`.
+
+### 5. Gerar uma imagem
+
+Passe o número de uma imagem de validação DIV2K com `--image-number`. Por exemplo, para a imagem 801:
+
+```bash
+uv run python src/super_resolution/generation/generate.py --image-number 801
+```
+
+Os resultados são salvos em `results/x2/generated/`.

@@ -1,161 +1,250 @@
-import copy
 import os
-
-import h5py
-import numpy as np
 import torch
+from pathlib import Path
+
 from torch import nn
 from torch.backends import cudnn
-from torch.utils.data import Dataset, DataLoader
+from torch.utils.data import DataLoader
 from tqdm import tqdm
 
 from super_resolution.models.srcnn import SRCNN
+from super_resolution.utils import (
+    TrainDataset,
+    EvalDataset, 
+    Average, 
+    psnr
+)
 
+DATA_DIR = Path(__file__).resolve().parents[3]
+TRAIN = DATA_DIR / "data" / "processed" / "train.h5"
+VAL = DATA_DIR / "data" / "processed" / "val.h5"
+OUT = DATA_DIR / "results" / "x2"
 
-# Pegar imagens do Dataset de Treino
-class Train_Dataset(Dataset):
-    def __init__(self, h5_file):
-        super(Train_Dataset, self).__init__()
-        self.h5_file = h5_file
+def save_checkpoint(path, model, optimizer, epoch, best_psnr):
 
-    def __getitem__(self, idx):
-        with h5py.File(self.h5_file, 'r') as f:
-            lr = np.asarray(f['lr'][idx], dtype=np.float32) / 255. # type: ignore
-            hr = np.asarray(f['hr'][idx], dtype=np.float32) / 255. # type: ignore
-        return lr[np.newaxis], hr[np.newaxis]
+    checkpoint = {
+        'epoch': epoch,
+        'best_psnr': best_psnr,
+        'model_state_dict': {
+            k: v.detach().cpu()
+            for k, v in model.state_dict().items()
+        },
+        'optimizer_state_dict': optimizer.state_dict()
+    }
 
-    def __len__(self):
-        with h5py.File(self.h5_file, 'r') as f:
-            return len(f['lr']) # type: ignore
-
-# Pegar imagens do Dataset de Validção
-class EvalDataset(Dataset):
-    def __init__(self, h5_file):
-        super().__init__()
-        self.h5_file = h5_file
-
-    def __getitem__(self, idx):
-        with h5py.File(self.h5_file, 'r') as f:
-            lr = np.asarray(f['lr'][str(idx)], dtype=np.float32) / 255.  # type: ignore
-            hr = np.asarray(f['hr'][str(idx)], dtype=np.float32) / 255.  # type: ignore
-        return lr[np.newaxis], hr[np.newaxis]
-    
-    def __len__(self):
-        with h5py.File(self.h5_file, 'r') as f:
-            return len(f['lr'])  # type: ignore
-
-
-class Average:
-    """Média acumulada (para loss e PSNR)."""
-    def __init__(self):
-        self.reset()
-
-    def reset(self):
-        self.val = 0
-        self.sum = 0
-        self.count = 0
-        self.avg = 0
-
-    def update(self, val, n=1):
-        self.val = val
-        self.sum += val * n
-        self.count += n
-        self.avg = self.sum / self.count
-def psnr(img1, img2):
-    """PSNR para imagens normalizadas em 0-1."""
-    return 10. * torch.log10(1. / torch.mean((img1 - img2) ** 2))
+    torch.save(checkpoint, path)
 
 
 if __name__ == "__main__":
-    # Parametros
-    train_file = "src/super_resolution/hdf5/train.h5"
-    eval_file = "src/super_resolution/hdf5/val.h5"
-    outputs_dir = "outputs"
-    scale = 2
+#     # Parametros
     seed = 67
     learning_rate = 1e-4
     batch_size = 16
     num_workers = 8
-    number_of_epochs = 50
+    number_of_epochs = 10
 
-    outputs_dir = os.path.join(outputs_dir, 'x{}'.format(scale))
-    os.makedirs(outputs_dir, exist_ok=True)
+    os.makedirs(OUT, exist_ok=True)
+    os.makedirs(OUT / "checkpoints", exist_ok=True)
+    checkpoint_path = OUT / "checkpoints" / "best.pth"
 
     cudnn.benchmark = True
     device = torch.device('cuda:0' if torch.cuda.is_available() else 'cpu')
 
     torch.manual_seed(seed)
 
-    # Modelo
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
+
+    print(f'Device: {device}')
+    print(f'Batch size: {batch_size}')
+
+    # Modelo e otimizador
     model = SRCNN().to(device)
+
     loss_function = nn.MSELoss()
+
     optimizer = torch.optim.Adam([
         {"params": model.conv1.parameters()},
         {"params": model.conv2.parameters()},
-        {"params": model.conv3.parameters(), 'lr': learning_rate * 0.1},
+        {
+            "params": model.conv3.parameters(),
+            "lr": learning_rate * 0.1
+        },
     ], lr=learning_rate)
 
-    # Recuperção do lote de treinamento
-    train_dataset = Train_Dataset(train_file)
+
+    # Carregar checkpoint anterior
+    best_psnr = float('-inf')
+    best_epoch = 0
+
+    if os.path.isfile(checkpoint_path):
+
+        print("Loading previous checkpoint...")
+
+        checkpoint = torch.load(
+            checkpoint_path,
+            map_location=device,
+            weights_only=True
+        )
+
+        # Compatibilidade com o antigo best.pth,
+        # que armazenava somente o state_dict.
+        if 'model_state_dict' in checkpoint:
+
+            model.load_state_dict(
+                checkpoint['model_state_dict']
+            )
+
+            if 'optimizer_state_dict' in checkpoint:
+                optimizer.load_state_dict(
+                    checkpoint['optimizer_state_dict']
+                )
+
+            best_psnr = checkpoint.get('best_psnr', float('-inf'))
+            best_epoch = checkpoint.get('epoch', 0)
+
+        else:
+            model.load_state_dict(checkpoint)
+
+        print(f'Previous best PSNR: {best_psnr:.2f}')
+
+    else:
+        print("No checkpoint found. Starting from scratch.")
+
+    # Dados
+
+    train_dataset = TrainDataset(TRAIN)
+
     train_dataloader = DataLoader(
         dataset=train_dataset,
         batch_size=batch_size,
         shuffle=True,
         num_workers=num_workers,
         pin_memory=True,
+        persistent_workers=True,
+        prefetch_factor=2,
         drop_last=True
     )
-    eval_dataset = EvalDataset(eval_file)
-    eval_dataloader = DataLoader(dataset=eval_dataset, batch_size=1)
 
-    best_weights = copy.deepcopy(model.state_dict())
-    best_epoch = 0
-    best_psnr = 0
+    eval_dataset = EvalDataset(VAL)
 
-    # Treino
+    eval_dataloader = DataLoader(
+        dataset=eval_dataset,
+        batch_size=1
+    )
+
+    print(f'Train samples: {len(train_dataset)}')
+    print(f'Eval samples: {len(eval_dataset)}')
+
+    # Avaliação inicial do checkpoint
+    model.eval()
+    initial_psnr = Average()
+
+    with torch.no_grad():
+
+        for inputs, labels in eval_dataloader:
+
+            inputs = inputs.to(device)
+            labels = labels.to(device)
+
+            preds = model(inputs).clamp(0.0, 1.0)
+
+            initial_psnr.update(
+                psnr(preds, labels).item(),
+                len(inputs)
+            )
+
+    print(f'Initial PSNR: {initial_psnr.avg:.2f}')
+
+    # Preserva o melhor valor conhecido
+    best_psnr = max(best_psnr, initial_psnr.avg)
+
+    # Loop de treinamento
     for epoch in range(number_of_epochs):
         model.train()
         epoch_losses = Average()
 
-        with tqdm(total=(len(train_dataset) - len(train_dataset) % batch_size)) as prog:
-            prog.set_description('epoch: {}/{}'.format(epoch, number_of_epochs - 1))
+        total_samples = (
+            len(train_dataset) -
+            len(train_dataset) % batch_size
+        )
+
+        with tqdm(total=total_samples) as prog:
+
+            prog.set_description(
+                f'Epoch: {epoch + 1}/{number_of_epochs}'
+            )
 
             for inputs, labels in train_dataloader:
-                inputs = inputs.to(device)
-                labels = labels.to(device)
+
+                inputs = inputs.to(
+                    device, non_blocking=True
+                )
+
+                labels = labels.to(
+                    device, non_blocking=True
+                )
 
                 preds = model(inputs)
+
                 loss = loss_function(preds, labels)
 
-                epoch_losses.update(loss.item(), len(inputs))
+                optimizer.zero_grad(set_to_none=True)
 
-                optimizer.zero_grad()
                 loss.backward()
                 optimizer.step()
 
-                prog.set_postfix(loss='{:.6f}'.format(epoch_losses.avg))
+                epoch_losses.update(
+                    loss.item(), len(inputs)
+                )
+
+                prog.set_postfix(
+                    loss=f'{epoch_losses.avg:.6f}'
+                )
+
                 prog.update(len(inputs))
 
         # Avaliação
         model.eval()
         epoch_psnr = Average()
 
-        for inputs, labels in eval_dataloader:
-            inputs = inputs.to(device)
-            labels = labels.to(device)
+        with torch.no_grad():
 
-            with torch.no_grad():
+            for inputs, labels in eval_dataloader:
+
+                inputs = inputs.to(device)
+                labels = labels.to(device)
+
                 preds = model(inputs).clamp(0.0, 1.0)
 
-            epoch_psnr.update(psnr(preds, labels).item(), len(inputs))
+                epoch_psnr.update(
+                    psnr(preds, labels).item(),
+                    len(inputs)
+                )
 
-        print('eval psnr: {:.2f}'.format(epoch_psnr.avg))
+        print(
+            f'Epoch {epoch + 1} | '
+            f'Loss: {epoch_losses.avg:.6f} | '
+            f'PSNR: {epoch_psnr.avg:.2f}'
+        )
 
+        # Salvar somente quando melhorar
         if epoch_psnr.avg > best_psnr:
-            best_epoch = epoch
+
             best_psnr = epoch_psnr.avg
-            best_weights = copy.deepcopy(model.state_dict())
+            best_epoch = epoch + 1
 
-    print('best epoch: {}, psnr: {:.2f}'.format(best_epoch, best_psnr))
-    torch.save(best_weights, os.path.join(outputs_dir, 'best.pth'))
+            save_checkpoint(
+                checkpoint_path,
+                model,
+                optimizer,
+                best_epoch,
+                best_psnr
+            )
 
+            print('New best model!')
+
+    print('Training finished.')
+    print(f'Best epoch: {best_epoch}')
+    print(f'Best PSNR: {best_psnr:.2f}')
+    print(f'Checkpoint: {checkpoint_path}')
