@@ -9,9 +9,10 @@ from torch.backends import cudnn
 from torch.utils.data import Dataset, DataLoader
 from tqdm import tqdm
 
-from super_resolution.model import SRCNN
+from super_resolution.models.srcnn import SRCNN
 
 
+# Pegar imagens do Dataset de Treino
 class Train_Dataset(Dataset):
     def __init__(self, h5_file):
         super(Train_Dataset, self).__init__()
@@ -27,7 +28,7 @@ class Train_Dataset(Dataset):
         with h5py.File(self.h5_file, 'r') as f:
             return len(f['lr']) # type: ignore
 
-
+# Pegar imagens do Dataset de Validção
 class EvalDataset(Dataset):
     def __init__(self, h5_file):
         super().__init__()
@@ -94,7 +95,7 @@ if __name__ == "__main__":
         {"params": model.conv3.parameters(), 'lr': learning_rate * 0.1},
     ], lr=learning_rate)
 
-    # Dados
+    # Recuperção do lote de treinamento
     train_dataset = Train_Dataset(train_file)
     train_dataloader = DataLoader(
         dataset=train_dataset,
@@ -154,6 +155,7 @@ if __name__ == "__main__":
             best_epoch = epoch
             best_psnr = epoch_psnr.avg
             best_weights = copy.deepcopy(model.state_dict())
+
     print('best epoch: {}, psnr: {:.2f}'.format(best_epoch, best_psnr))
     torch.save(best_weights, os.path.join(outputs_dir, 'best.pth'))
 

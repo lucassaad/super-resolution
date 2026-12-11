@@ -1,4 +1,7 @@
+outputs/*
 # Dataset
+data/
+!src/super_resolution/data
 src/super_resolution/dataset/train
 src/super_resolution/dataset/val
 src/super_resolution/dataset/raw

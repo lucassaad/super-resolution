@@ -107,7 +107,7 @@ if __name__ == "__main__":
     # stride 14 (artigo) com as 800 imagens do DIV2K dá ~11 milhões de patches (~90 GB).
     # Com 100 imagens e stride 33 ficam ~250 mil patches (~2 GB): suficiente para a SRCNN.
     stride = 33
-    max_images = 100
+    max_images = None
     scale = 2  # mesmo fator usado em downsample/downsampling.py
 
     val_hr_input_path = package_dir / "dataset" / "val" / "hr"
