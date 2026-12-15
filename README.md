@@ -80,16 +80,3 @@ Os resultados são salvos em `results/x2/generated/`.
 Este projeto implementa a SRCNN descrita em:
 
 Chao Dong, Chen Change Loy, Kaiming He e Xiaoou Tang. **Image Super-Resolution Using Deep Convolutional Networks.** *IEEE Transactions on Pattern Analysis and Machine Intelligence*, v. 38, n. 2, p. 295–307, 2016. DOI: [10.1109/TPAMI.2015.2439281](https://doi.org/10.1109/TPAMI.2015.2439281). Versão aberta: [arXiv:1501.00092](https://arxiv.org/abs/1501.00092).
-
-```bibtex
-@article{dong2016srcnn,
-  title   = {Image Super-Resolution Using Deep Convolutional Networks},
-  author  = {Dong, Chao and Loy, Chen Change and He, Kaiming and Tang, Xiaoou},
-  journal = {IEEE Transactions on Pattern Analysis and Machine Intelligence},
-  volume  = {38},
-  number  = {2},
-  pages   = {295--307},
-  year    = {2016},
-  doi     = {10.1109/TPAMI.2015.2439281}
-}
-```
